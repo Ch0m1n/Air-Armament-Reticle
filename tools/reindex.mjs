@@ -9,7 +9,7 @@ const entries=[],datasets=[],hashes={};
 const read=file=>JSON.parse(fs.readFileSync(path.join(root,file),'utf8').replace(/^\uFEFF/,''));
 for(const [folder,game]of [['WOWS','wows'],['KORABLI','korabli']]) {
   const parent=path.join(root,'GAME',folder);if(!fs.existsSync(parent))continue;
-  const versions=fs.readdirSync(parent,{withFileTypes:true}).filter(entry=>entry.isDirectory()&&!entry.isSymbolicLink()).map(entry=>entry.name).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+  const versions=fs.readdirSync(parent,{withFileTypes:true}).filter(entry=>entry.isDirectory()&&!entry.isSymbolicLink()&&!entry.name.startsWith('.staging-')).map(entry=>entry.name).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
   for(const version of versions) {
     if(!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(version))throw Error('Invalid version folder: '+version);
     const base=`GAME/${folder}/${version}`;
@@ -26,13 +26,15 @@ for(const [folder,game]of [['WOWS','wows'],['KORABLI','korabli']]) {
       const shipFile=base+'/Ships/'+filename,ship=read(shipFile),code=ship.name.split('_')[0];
       if(/DISABLED|PRESERVED/i.test(ship.name))continue;
       if(['disabled','preserved'].includes(String(ship.group||'').toLowerCase()))continue;
-      for(const ref of core.strikeAircraftReferences(core.shipManifest(ship,filename))) {
+      const manifest=core.shipManifest(ship,filename);
+      for(const ref of core.strikeAircraftReferences(manifest)) {
         const planeFile=fileFor('Aircraft',ref.id);if(!planeFile)continue;
         const plane=read(planeFile),weaponId=core.aircraftWeaponId(plane);
         const weaponFile=fileFor('Projectiles',weaponId);if(!weaponFile)continue;
         const weapon=read(weaponFile);let result;try{result=core.aircraftRecord(plane,ref.id+'.json',weapon);}catch{continue;}
         if(!['bomb','torpedo','airstrike','attack','skip'].includes(result.kind))continue;
         if(weapon.name!==result.projectile||plane.name!==ref.id)throw Error('Internal ID mismatch: '+planeFile);
+        if(core.referenceOnlyReason(result,[manifest],new Map(),new Map([[weapon.name,weapon]])))continue;
         if(result.kind==='airstrike'){core.attachAirstrikeWeapon(result,weapon);if(!result.weaponVerified)continue;}
         const files=[shipFile,planeFile,weaponFile],legacyId=code+'--'+plane.name;
         for(const file of files)hashes[file]=crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');
@@ -63,5 +65,9 @@ for(const [folder,game]of [['WOWS','wows'],['KORABLI','korabli']]) {
   }
 }
 const initial=datasets.find(dataset=>dataset.default)||datasets.find(dataset=>dataset.game==='korabli')||datasets[0];
-fs.writeFileSync(path.join(root,'GAME/catalog.json'),JSON.stringify({schema:2,defaultDataset:initial?.id||null,datasets,entries,hashes},null,2)+'\n');
+const catalog=path.join(root,'GAME/catalog.json'),pending=catalog+'.'+crypto.randomUUID()+'.tmp';
+try{
+fs.writeFileSync(pending,JSON.stringify({schema:2,defaultDataset:initial?.id||null,datasets,entries,hashes},null,2)+'\n');
+fs.renameSync(pending,catalog);
+}finally{fs.rmSync(pending,{force:true});}
 console.log(`Indexed ${entries.length} configurations across ${datasets.length} game versions`);

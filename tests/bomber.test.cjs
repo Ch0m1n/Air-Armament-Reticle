@@ -41,7 +41,7 @@ test('successive releases can overlap aircraft ranges without losing per-release
 });
 test('invalid formation and unsupported geometry fail closed; coincident inner regions remain usable',()=>{
  const a=raw();assert.equal(core.buildBomberSalvo(analyze({...a,formations:{}}),1),null);
- assert.equal(core.buildBomberSalvo(analyze({...a,isLineBomber:true}),1),null);
+ for(const key of ['isLineBomber','isMeshEllipseBomber']) assert.throws(()=>analyze({...a,[key]:true}),/not supported/);
  assert.equal(core.buildBomberSalvo(analyze({...a,attackerSize:2.5}),1),null);
  assert.throws(()=>core.buildBomberSalvo(analyze(a),-1),/seed/);
  for(const pct of [0,100]){

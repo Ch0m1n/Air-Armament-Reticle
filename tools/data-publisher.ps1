@@ -137,6 +137,8 @@ function Update-PublisherProgress($job) {
     }
 }
 function Start-Publisher($mode) {
+    if($script:job){return}
+    if($mode -eq 'preview'){Invalidate-Preview}
     $progressFile=$null
     $batchFile=$null
     try {
@@ -200,7 +202,7 @@ $timer.Add_Tick({
             $output.Text="Status: $($result.status)`r`nCommit: $($result.commit)`r`n$($result.url)`r`n`r`nGitHub Actions: https://github.com/Ch0m1n/Air-Armament-Reticle/actions"
             $status.Text=if($result.status -eq 'unchanged'){'Already up to date.'}else{'Uploaded. GitHub Pages rebuild starts automatically.'}
         }
-    } catch {$output.Text=$_.Exception.Message; $status.Text='Failed. See details below.'}
+    } catch {Invalidate-Preview; $output.Text=$_.Exception.Message; $status.Text='Failed. See details below.'}
     finally {
         $job.process.Dispose(); Set-Busy $false
         $progress.Value=if($status.Text -like 'Failed*'){0}else{100}

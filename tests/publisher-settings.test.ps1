@@ -24,6 +24,10 @@ Assert ((Read-PublisherSettings $path).version -eq '15.11') 'New version not sav
 Assert ((Read-PublisherSettings $path).version -eq '15.10') 'Backup fallback failed.'
 Write-PublisherSettings $path $settings
 Assert ((Read-PublisherSettings ($path+'.bak')).version -eq '15.10') 'Valid backup was lost.'
+[IO.File]::WriteAllText($path,'[{"game":"WOWS"}]')
+Assert ((Read-PublisherSettings $path).version -eq '15.10') 'Invalid array accepted.'
+Write-PublisherSettings $path $settings
+Assert ((Read-PublisherSettings ($path+'.bak')).version -eq '15.10') 'Array destroyed backup.'
 $settings.game='BOTH'; $settings.wowsVersion='15.10'; $settings.korabliVersion='26.11'; $settings.workers='4'
 Write-PublisherSettings $path $settings
 $restored=(& $pwsh -NoLogo -NoProfile -STA -File (Join-Path $root 'tools/data-publisher.ps1') -ValidateOnly -SettingsPath $path) | ConvertFrom-Json

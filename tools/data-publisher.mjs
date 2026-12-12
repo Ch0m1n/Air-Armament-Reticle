@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {stageDirectory} from './stage.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import vm from 'node:vm';
@@ -132,7 +133,7 @@ export async function collectDatasetParallel(options){
   validateVersion(options.version);
   if(!options.source||!fs.existsSync(options.source)||!fs.statSync(options.source).isDirectory())throw Error('Select an existing version folder containing Ship(s), Aircraft and Projectile(s).');
   const source=resolveSource(fs.realpathSync(options.source),options.version);
-  const folder=['Ships','Ship'].map(name=>path.join(source,name)).find(file=>fs.existsSync(file));
+  const folder=['Ships','Ship'].map(name=>path.join(source,name)).find(file=>fs.existsSync(file)&&fs.statSync(file).isDirectory());
   const filenames=fs.readdirSync(folder,{withFileTypes:true}).filter(e=>e.isFile()&&e.name.endsWith('.json')).map(e=>e.name).sort();
   if(concurrency===1||filenames.length<2)return collectDataset(options);
   const started=Date.now(),workers=[],counts=[],total=filenames.length;
@@ -192,7 +193,7 @@ function finishBatch(plans){
   for(const key of ['configurations','totalBytes','skippedShips','skippedAircraft','aswOnlyShips','mixedShips'])summary[key]=summaries.reduce((n,s)=>n+s[key],0);
   return {plans,summary};
 }
-function versionTarget(checkout,game,version){
+export function versionTarget(checkout,game,version){
   validateVersion(version);if(!['WOWS','KORABLI'].includes(game))throw Error('Invalid game');
   const absolute=fs.realpathSync(checkout),target=path.resolve(absolute,'GAME',game,version);
   if(!target.startsWith(absolute+path.sep)||path.relative(absolute,target)!==path.join('GAME',game,version))throw Error('Unsafe destination');
@@ -205,15 +206,20 @@ export function writeDataset(checkout,plan,{replace=false}={}){
   const target=versionTarget(checkout,plan.game,plan.version);
   if(fs.existsSync(target)&&!replace)throw Error('This game/version already exists on GitHub. Enable Replace existing version only if you intend to replace it.');
   const previous=fs.existsSync(path.join(target,'dataset.json'))?JSON.parse(fs.readFileSync(path.join(target,'dataset.json'),'utf8')):{};
-  if(fs.existsSync(target))fs.rmSync(target,{recursive:true,force:true});
-  for(const folder of ['Ships','Aircraft','Projectiles'])fs.mkdirSync(path.join(target,folder),{recursive:true});
+  for(const type of ['Ships','Aircraft','Projectiles']){
+    if(![...plan.files.keys()].some(file=>file.startsWith(type+'/')))throw Error('Incomplete dataset: '+type);
+  }
+  stageDirectory(target,stage=>{
+  for(const folder of ['Ships','Aircraft','Projectiles'])fs.mkdirSync(path.join(stage,folder),{recursive:true});
   for(const [relative,bytes]of plan.files){
     if(!/^(Ships|Aircraft|Projectiles)\/[A-Za-z0-9_]+\.json$/.test(relative))throw Error('Unsafe dataset filename');
-    fs.writeFileSync(path.join(target,relative),bytes);
+    fs.writeFileSync(path.join(stage,relative),bytes);
   }
   const metadata={dataset:(plan.game==='WOWS'?'World of Warships':'Korabli')+' '+plan.version,snapshot:null};
   if(previous.default===true)metadata.default=true;
-  fs.writeFileSync(path.join(target,'dataset.json'),JSON.stringify(metadata,null,2)+'\n');
+  if(Array.isArray(previous.defaults))metadata.defaults=previous.defaults;
+  fs.writeFileSync(path.join(stage,'dataset.json'),JSON.stringify(metadata,null,2)+'\n');
+  });
   return target;
 }
 async function run(command,args,cwd){

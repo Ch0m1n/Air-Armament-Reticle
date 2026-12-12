@@ -13,12 +13,13 @@
 .ellipse-maximum{fill:none;stroke:var(--amber);stroke-width:1.5;stroke-dasharray:5 4}
 .airstrike-outline{fill:none;stroke:var(--green);stroke-width:2}.airstrike-drop{fill:#ff8496;stroke:#182022;stroke-width:.5;opacity:0;animation:airstrike-release 1ms step-end forwards}@keyframes airstrike-release{from{opacity:0}to{opacity:1}}
 .toolbar #compare{margin-left:auto}.toolbar span{margin-left:0}.toolbar label{display:flex;gap:6px;align-items:center}.toolbar [hidden]{display:none}.toolbar [aria-pressed="true"]{border-color:var(--green);background:#244438}.reference-tools{flex-wrap:wrap}.comparison-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;align-items:start}.comparison-cards article{border:1px solid var(--line);border-radius:4px;padding:12px;min-width:0}.comparison-cards .result-grid{display:block}.comparison-cards .visual{max-width:none;width:100%;margin:0}.comparison-cards .detail{margin-top:12px}.comparison-cards h2{font-size:15px}.card-data>summary{padding:7px 0}.dependency-panel{border-bottom:1px solid var(--line);padding:14px 0;margin-bottom:12px}.dependency-panel h2{font-size:16px}.dependency-panel table{font-size:12px}.dependency-panel td:last-child{width:150px}.file-required{color:var(--amber)}.file-loaded{color:var(--green)}.dependency-panel code{overflow-wrap:anywhere}#scale-note{font-size:12px;margin:12px 0}@media(max-width:680px){.toolbar #compare{margin-left:0}.comparison-cards{grid-template-columns:minmax(0,1fr)}}
+.drawing-wrap>svg.torpedo-diagram{aspect-ratio:300/345}
 </style>
 </head>
 <body>
 <header><h1>Aircraft Pattern Viewer</h1><p>Bomb aiming areas, airstrikes &amp; torpedo drop layouts</p><div class="toolbar"><button id="open" type="button">Open JSON files</button><button id="export" type="button" disabled>Export results</button><button id="clear" type="button" disabled>Clear</button><button id="compare" type="button" aria-pressed="false">Compare cards</button><label id="scale-option" hidden><input id="shared-scale" type="checkbox" checked>Same scale</label><span>Offline · No uploads · No installation</span></div><input id="files" type="file" accept=".json,application/json" multiple></header>
 <main><div id="drop"><strong>Ship + Aircraft + Projectile JSON</strong><p>Ship, aircraft, weapon and referenced Ability files</p><button id="browse" type="button">Choose files</button></div><div id="status" class="status" role="status" aria-live="polite"></div><div id="dependencies"></div><p id="scale-note" hidden>Bombs / airstrikes: estimated meters. Torpedoes: range axis in meters; horizontal spacing remains schematic.</p><div id="results"><p class="empty">No aircraft loaded.</p></div></main>
-<footer>Reference diagrams only. Not a game simulation. Use files from the same dataset version; versions are not inferred from filenames.<details><summary>Methods &amp; limitations</summary><p>Bomb dimensions use the current MKtool estimate: W = round(60 × salvoX); H = round(60 × maxSpreadY / maxSpreadX × salvoY) + round(2.69 × speedMoveWithBomb × (attackCount − 1) × attackInterval). Green is the estimated minimum (fully aimed) outline; dashed amber is the maximum outline. Minimum width = maximum width × minSpreadX / maxSpreadX; minimum height = (maximum height − movement offset) × minSpreadY / maxSpreadY + movement offset. Dashed red is the innerSalvoSize region scaled to full aim with the same minSpread / maxSpread ratios. Its percentage is a bomb allocation parameter, not target hit probability; the actual RNG remains unverified. Absolute dimensions, coefficients, dynamic aiming and build effects are not independently verified.</p><p>Torpedo sectors interpolate from formations.attack[1] X span to minSpread at torpedoAimDist, then extend to the visible distance. Coordinates use 30 m per raw unit. Both axes and the 263 m Yamato reference share one metric scale. No near-parallel angle threshold or fixed fan multiplier is used. Current-client boundary padding, ship render magnification, partial attack groups, individual payload spacing and actual trajectories are not reproduced. Manual direction selections are illustrations only.</p><p>Load the referenced torpedo Projectile JSON for range and arming data. Range = maxDist × 30 m; arming distance = speed × armingTime × 2.686 m, matching MKtool. Each sector extends to its own maximum torpedo range. Moving the target does not change the viewing scale. Blank means unarmed; green means armed.</p><p>Old aircraft files can remain in GameParams. Confirm the aircraft reference in the correct ship's torpedo-bomber component. Formation mismatches are not guessed away.</p><p><a href="https://landaire.net/world-of-warships-deobfuscation/#end-result" target="_blank" rel="noopener noreferrer">Historical client-code analysis</a> · <a href="https://www.reddit.com/r/WorldOfWarships/comments/1975jry/" target="_blank" rel="noopener noreferrer">Torpedo aiming-area research</a></p></details></footer>
+<footer>Reference diagrams only. Not a game simulation. Use files from the same dataset version; versions are not inferred from filenames.<details><summary>Methods &amp; limitations</summary><p>Ellipse-bomber dimensions use ship-reference meters: full width = 30 x salvoX x spreadX; full length = 30 x salvoZ x spreadZ + release travel. Minimum and maximum spread are applied independently. Travel = speedMoveWithBomb x 1852/3600 x 2.61 x (attackCount-1) x attackInterval, at base release speed. Green is minimum aim, dashed amber maximum aim, dashed red the inner distribution estimate. Inner allocation is not hit probability. Throttle, partial groups, build effects and actual RNG are not reproduced. Line/mesh and skip-bomber geometry remain unsupported.</p><p>Torpedo sectors use map meters (30m per raw unit). WoWS/Korabli references use native ship-to-map scale x2; a 263m Yamato occupies 526 map meters. Unknown-game references retain physical scale. Bomb, rocket and airstrike regions already use ship-reference meters; their Yamato remains 263m. Boundary padding and individual payload spacing remain unverified.</p><p>Load the matching Projectile JSON. Torpedo range = maxDist x30; arming distance = speed x armingTime x2.686. Each sector has its own maximum range. Moving the target does not change the viewing scale. Manual direction and release previews are illustrations only.</p></details></footer>
 <script>
 'use strict';
 // Pure analysis: no game scripts are executed.
@@ -51,10 +52,15 @@ function airstrikeTimingSupports(raw) {
     if(!node||typeof node!=='object')return;
     if(path.some(part=>/airsupport/i.test(part))&&finite(node.minDist)&&finite(node.maxDist)) {
       const planes=validId(node.planeName)?[node.planeName]:Array.isArray(node.ammoList)?node.ammoList.filter(validId):[];
-      for(const plane of planes)result.push({plane,context:path.join(' / '),params:Object.fromEntries([
+      const params=Object.fromEntries([
         'minDist','maxDist','maxPlaneFlightDist','timeFromHeaven','useFixedTimeToAttackPoint',
         'minTimeToAttackPoint','maxTimeToAttackPoint','maxTimeToAttackPointDistance',
-      ].filter(key=>Object.hasOwn(node,key)).map(key=>[key,node[key]]))});
+      ].filter(key=>Object.hasOwn(node,key)).map(key=>[key,node[key]]));
+      const curve=node.timeFromHeavenByDistance;
+      if(params.timeFromHeaven==null && Array.isArray(curve) && curve.length===1
+          && Array.isArray(curve[0]) && curve[0].length===2 && curve[0][0]===0
+          && Number.isFinite(curve[0][1]) && curve[0][1]>=0) params.timeFromHeaven=curve[0][1];
+      for(const plane of planes)result.push({plane,context:path.join(' / '),params:{...params}});
     }
     for(const [key,value] of Object.entries(node))if(value&&typeof value==='object')walk(value,[...path,key],depth+1);
   };
@@ -126,13 +132,16 @@ function referenceOnlyReason(result,manifests,abilities,projectiles) {
 function parseAircraftJson(text) {
   text=text.replace(/^\uFEFF/,'');
   try { return {data:JSON.parse(text),nonFinite:0}; } catch {}
-  let clean='',quoted=false,escaped=false,nonFinite=0;
+  const literal=/(?:-Infinity|Infinity|NaN)(?=\s*[,}\]])/y;
+  let previous='',clean='',quoted=false,escaped=false,nonFinite=0;
   for(let i=0;i<text.length;) {
     const c=text[i];
     if(quoted){clean+=c;i++;if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c==='"')quoted=false;continue;}
-    if(c==='"'){quoted=true;clean+=c;i++;continue;}
-    const token=text.slice(i).match(/^(?:-Infinity|Infinity|NaN)(?=\s*[,}\]])/);
-    if(token && /[:\[,]\s*$/.test(clean)){clean+='null';i+=token[0].length;nonFinite++;}else{clean+=c;i++;}
+    if(c==='"'){previous=c;quoted=true;clean+=c;i++;continue;}
+    literal.lastIndex=i;
+    if(previous && '[:,'.includes(previous) && literal.test(text)){
+      clean+='null';i=literal.lastIndex;nonFinite++;previous='l';
+    }else{if(!/\s/.test(c))previous=c;clean+=c;i++;}
   }
   return {data:JSON.parse(clean),nonFinite};
 }
@@ -146,11 +155,12 @@ function torpedoSector(r) {
   const startWidth=r.spanX*30,aimWidth=r.raw.minSpread*30,aimDistance=r.raw.torpedoAimDist*30;
   return {startWidth,aimWidth,aimDistance,edgeSlope:(aimWidth-startWidth)/(2*aimDistance)};
 }
-function torpedoReferenceFactor(r) { return r.game==='wows'?2:1; }
+function torpedoReferenceFactor(r) { return ['wows','korabli'].includes(r.game)?2:1; }
 function torpedoViewDistance(r) {
   return positive(r.rangeDistance)?r.rangeDistance:3000;
 }
 function attachTorpedoWeapon(r,weapon) {
+  if(weapon?.name && weapon.name!==r.projectile)weapon=null;
   if(weapon&&weapon.ammoType!=='torpedo'&&weapon.planeAmmoType!=='torpedo')weapon=null;
   const range=positive(weapon?.maxDist)?weapon.maxDist*30:null;
   const arming=positive(weapon?.speed)&&finite(weapon?.armingTime)&&weapon.armingTime>=0?weapon.speed*weapon.armingTime*2.686:null;
@@ -344,6 +354,7 @@ function analyze(input, filename, weapon=null) {
   }
   if (pair(raw.outerSalvoSize) || pair(raw.innerSalvoSize) || pair(raw.reticleSize) || pair(raw.reticleSizeMax)) {
     result.kind = 'bomb';
+    if(raw.isLineBomber||raw.isMeshEllipseBomber)throw Error('Line/mesh bomber geometry is not supported.');
     if (!pair(raw.maxSpread)) throw Error('Bomb estimate requires a positive two-element maxSpread array.');
     if (!finite(raw.speedMoveWithBomb) || raw.speedMoveWithBomb < 0 || !Number.isInteger(raw.attackCount) || raw.attackCount < 1
       || !finite(raw.attackInterval) || raw.attackInterval < 0) throw Error('Missing or invalid movement/release inputs; cannot calculate a trustworthy estimate.');
@@ -398,7 +409,7 @@ function airstrikeDrawing(r,extent=Math.max(r.outer.width,r.outer.height,r.refer
   return `<svg viewBox="0 0 300 240" role="img" data-metric-scale="${scale}" aria-label="Experimental airstrike area"><text x="150" y="18" text-anchor="middle">Airstrike · ship-scale estimate</text><path class="airstrike-outline" d="M ${l+w/4} ${t} H ${l} V ${t+h/4} M ${right-w/4} ${t} H ${right} V ${t+h/4} M ${l} ${bottom-h/4} V ${bottom} H ${l+w/4} M ${right} ${bottom-h/4} V ${bottom} H ${right-w/4}"/>${r.reference?yamatoDrawing(150,112,scale*(r.kind==='attack'?2:1),r.rotation||0):''}${r.inner?`<rect class="ellipse-distribution" x="${150-r.inner.width*scale/2}" y="${112-r.inner.height*scale/2}" width="${r.inner.width*scale}" height="${r.inner.height*scale}" rx="${r.inner.width*scale/2}" ry="${r.inner.baseHeight*scale/2}"/>`:''}${(r.attack?.points||[]).map(p=>`<circle class="airstrike-drop" cx="${150+p.x*scale}" cy="${112+p.y*scale}" r="2.2" style="animation-delay:${Math.round(p.time*1000-elapsed)}ms"/>`).join('')}<text x="150" y="218" text-anchor="middle">${r.outer.width} × ${r.outer.height} m${r.reference?' · Yamato: 263 m':''}</text><text x="150" y="234" text-anchor="middle">Red: inner-region estimate · not hit probability</text></svg>`;
 }
 function targetDistance(r,distanceScale) {
-  return Math.max(0,Math.min(distanceScale,finite(r.targetDistance)?r.targetDistance:Math.min(distanceScale,r.armingDistance||distanceScale*.3)));
+  return Math.max(0,Math.min(distanceScale,finite(r.targetDistance)?r.targetDistance:Math.min(distanceScale,r.armingDistance??distanceScale*.3)));
 }
 function rocketViewDimensions(r) {
   return r.outer;
@@ -550,14 +561,13 @@ function renderDependencies() {
   }).join('');
 }
 function render() {
-  const scale=commonScale(items);
   for(const r of items)r.referenceOnlyReason=referenceOnlyReason(r,[...ships.values()],abilities,projectiles);
   for(const r of items)if(r.kind==='torpedo')attachTorpedoWeapon(r,projectiles.get(r.projectile));
   for(const r of items)if(r.kind==='airstrike') {
     const weapon=projectiles.get(r.projectile);attachAirstrikeWeapon(r,weapon);
     r.timingRanges=airstrikeTimingRanges(r,[...ships.values()],weapon);
   }
-  const distanceScale=commonDistance(items);
+  const scale=commonScale(items);
   const airstrikeExtent=Math.max(1,...items.filter(r=>r.kind==='airstrike').flatMap(r=>[r.outer.width,r.outer.height,r.reference?263:1]));
   const metricExtent=cardView&&sharedScale?commonMetricExtent(items):null;
   results.className=cardView?'comparison-cards':'';
@@ -570,10 +580,10 @@ function render() {
     const missing=required?'Load referenced projectile: '+required:'Aircraft has no referenced projectile ID';
     const connection=r.kind==='torpedo'?`<p class="${r.weapon?'drawing-note':'warning'}">${r.weapon?'Matched projectile: ':'Required torpedo file: '}<strong>${escapeHtml(required||'No reference in aircraft JSON')}</strong>${r.weapon?'':'<br>Only a matching internal projectile ID is used; other torpedoes are not applied.'}</p>`:'';
     const details=r.referenceOnlyReason?fields([['Status',r.referenceOnlyReason],['Required weapon file',required||'Not provided']]):r.kind==='airstrike'?fields([...airstrikeTimingRows(r),['Overall drop envelope',dims(r.outer)],['Inner-region envelope (estimate)',dims(r.inner)],['Bombs per attack',r.payload?.count??'Not provided'],['Aircraft × payload × releases',r.payload?`${r.payload.aircraft} × ${r.payload.perRelease} × ${r.payload.releases}`:'Not provided'],['Release interval',r.raw.attackInterval+' s'],['Bomb allocation to inner region',r.innerPercentage==null?'Not provided':r.innerPercentage+'%'],['Required bomb file',required||'No reference'],['Weapon verification',r.weaponVerified?r.ammo:r.excluded?'Excluded: ASW / unsupported weapon':'Load matching Projectile JSON']]):r.kind==='bomb'?fields([['Minimum aiming outline',dims(r.aimMinimum)],['Maximum aiming outline',dims(r.outer)],['Inner bomb region (fully aimed)',dims(r.aimInner)],['Bombs assigned to distribution region',r.innerPercentage==null?'Not provided':r.innerPercentage+'%'],['Movement offset',r.offset+' m'],['Spread aspect ratio',Number(r.ratio.toFixed(4))],['Referenced projectile',r.projectile || 'Not provided']]):fields([['Torpedoes per strike',r.total],['Aircraft × payload × releases',`${r.planes} × ${r.perPlane} × ${r.releases}`],['Arming distance',r.armingDistance==null?missing:Math.round(r.armingDistance)+' m'],['Range',r.rangeDistance==null?missing:Number((r.rangeDistance/1000).toFixed(2))+' km'],['Formation rows',r.rows],['Referenced projectile',required || 'Not provided']]);
-    const formula=r.kind==='airstrike'?`Aircraft flag: isAirSupportPlane = true\nShip-reference width = 30 × outerSalvoSizeX × minSpreadX\nLength = 30 × outerSalvoSizeZ × minSpreadZ + movement\nMovement uses speedMoveWithBomb × 1852 / 3600 × 2.61 × throttle limit × (attackCount - 1) × attackInterval\nminSpread = ${JSON.stringify(r.raw.minSpread)}; throttleAcceleration = ${r.raw.throttleAcceleration}; speedMax = ${r.raw.speedMax}`:r.kind==='bomb'?`Width = round(60 × salvoX)\nHeight = round(60 × ${r.ratio} × salvoY) + ${r.offset}\nMinimum width = maximum width × minSpreadX / maxSpreadX\nMinimum height = maximum base height × minSpreadY / maxSpreadY + offset\nminSpread = ${JSON.stringify(r.raw.minSpread)}; maxSpread = ${JSON.stringify(r.raw.maxSpread)}\nOffset = round(2.69 × ${r.raw.speedMoveWithBomb} × (${r.raw.attackCount} − 1) × ${r.raw.attackInterval})`:`formations.attack[1]\n${JSON.stringify(r.raw.formations.attack[1],null,2)}`;
-    const localDistance=cardView&&!sharedScale?commonDistance([r]):distanceScale;
+    const formula=r.kind==='airstrike'?`Aircraft flag: isAirSupportPlane = true\nShip-reference width = 30 × outerSalvoSizeX × minSpreadX\nLength = 30 × outerSalvoSizeZ × minSpreadZ + movement\nMovement uses speedMoveWithBomb × 1852 / 3600 × 2.61 × throttle limit × (attackCount - 1) × attackInterval\nminSpread = ${JSON.stringify(r.raw.minSpread)}; throttleAcceleration = ${r.raw.throttleAcceleration}; speedMax = ${r.raw.speedMax}`:r.kind==='bomb'?`Ship-reference width = 30 x salvoX x selectedSpreadX\nLength = 30 x salvoZ x selectedSpreadZ + release travel\nMinimum and maximum spread apply independently\nminSpread = ${JSON.stringify(r.raw.minSpread)}; maxSpread = ${JSON.stringify(r.raw.maxSpread)}\nTravel = 1852/3600 x 2.61 x ${r.raw.speedMoveWithBomb} x (${r.raw.attackCount}-1) x ${r.raw.attackInterval}`:`formations.attack[1]\n${JSON.stringify(r.raw.formations.attack[1],null,2)}`;
+    const localDistance=commonDistance([r]);
     const drawing=r.referenceOnlyReason?`<svg viewBox="0 0 300 240" role="img" aria-label="Aircraft reference only"><text x="150" y="112" text-anchor="middle">${escapeHtml(r.referenceOnlyReason)}</text></svg>`:r.kind==='airstrike'?airstrikeDrawing(r,metricExtent||(cardView&&!sharedScale?Math.max(r.outer.width,r.outer.height,r.reference?263:1):airstrikeExtent)):r.kind==='bomb'?bombDrawing(r,metricExtent):torpedoDrawing(r,cardView&&!sharedScale?commonScale([r]):scale,localDistance);
-    return `<article data-id="${r.id}"><div class="result-header"><div><span class="badge">${r.referenceOnlyReason?'AIRCRAFT REFERENCE':r.kind==='airstrike'?'AIRSTRIKE · EXPERIMENTAL':r.kind==='bomb'?'BOMB ELLIPSE ESTIMATE':'TORPEDO DROP LAYOUT · ESTIMATED'}</span><h2>${escapeHtml(r.name)}</h2><div class="filename">${escapeHtml(r.filename)}</div></div><button type="button" data-remove="${r.id}" aria-label="Remove ${escapeHtml(r.name)}" title="Remove">×</button></div><div class="result-grid"><div class="visual">${referenceControls(r)}<div class="drawing-wrap">${drawing}${r.kind==='torpedo'&&r.reference&&positive(localDistance)?`<label class="distance-control"><span>Target distance</span><input type="range" min="0" max="${localDistance}" step="1" value="${targetDistance(r,localDistance)}" data-distance="${r.id}" aria-label="Yamato target distance"><output>${Math.round(targetDistance(r,localDistance))} m</output></label>`:''}</div>${r.kind==='torpedo'?`<p class="drawing-note">${r.armingDistance!=null&&r.rangeDistance!=null?'Blank: unarmed · Green: armed':'Distance data unavailable until the required projectile is loaded.'}${r.reference?' · Yamato enlarged; not to scale.':''}</p><details><summary>Adjust illustration</summary><label class="travel-control">Travel lines<select data-direction="${r.id}"><option value="auto" ${r.directionSource!=='manual user illustration'?'selected':''}>Automatic estimate</option>${[['unknown','None'],['parallel','Parallel'],['diverging','Diverging / fan'],['converging','Converging / reverse fan']].map(([v,t])=>`<option value="${v}" ${r.directionSource==='manual user illustration'&&r.direction===v?'selected':''}>${t} (manual)</option>`).join('')}</select></label></details>`:''}</div><div class="detail">${cardView?'<details class="card-data"><summary>Data</summary>':''}${connection}${details}${r.warnings.map(w=>`<p class="warning">${escapeHtml(w)}</p>`).join('')}<details><summary>Calculation inputs</summary><pre>${escapeHtml(formula)}</pre></details>${cardView?'</details>':''}</div></div></article>`;
+    return `<article data-id="${r.id}"><div class="result-header"><div><span class="badge">${r.referenceOnlyReason?'AIRCRAFT REFERENCE':r.kind==='airstrike'?'AIRSTRIKE · EXPERIMENTAL':r.kind==='bomb'?'BOMB ELLIPSE ESTIMATE':'TORPEDO DROP LAYOUT · ESTIMATED'}</span><h2>${escapeHtml(r.name)}</h2><div class="filename">${escapeHtml(r.filename)}</div></div><button type="button" data-remove="${r.id}" aria-label="Remove ${escapeHtml(r.name)}" title="Remove">×</button></div><div class="result-grid"><div class="visual">${referenceControls(r)}<div class="drawing-wrap">${drawing}${r.kind==='torpedo'&&r.reference&&positive(localDistance)?`<label class="distance-control"><span>Target distance</span><input type="range" min="0" max="${localDistance}" step="1" value="${targetDistance(r,localDistance)}" data-distance="${r.id}" aria-label="Yamato target distance"><output>${Math.round(targetDistance(r,localDistance))} m</output></label>`:''}</div>${r.kind==='torpedo'?`<p class="drawing-note">${r.armingDistance!=null&&r.rangeDistance!=null?'Blank: unarmed · Green: armed':'Distance data unavailable until the required projectile is loaded.'}${r.reference?' · Yamato reference.':''}</p><details><summary>Adjust illustration</summary><label class="travel-control">Travel lines<select data-direction="${r.id}"><option value="auto" ${r.directionSource!=='manual user illustration'?'selected':''}>Automatic estimate</option>${[['unknown','None'],['parallel','Parallel'],['diverging','Diverging / fan'],['converging','Converging / reverse fan']].map(([v,t])=>`<option value="${v}" ${r.directionSource==='manual user illustration'&&r.direction===v?'selected':''}>${t} (manual)</option>`).join('')}</select></label></details>`:''}</div><div class="detail">${cardView?'<details class="card-data"><summary>Data</summary>':''}${connection}${details}${r.warnings.map(w=>`<p class="warning">${escapeHtml(w)}</p>`).join('')}<details><summary>Calculation inputs</summary><pre>${escapeHtml(formula)}</pre></details>${cardView?'</details>':''}</div></div></article>`;
   }).join(''):'<p class="empty">No aircraft loaded.</p>';
   document.getElementById('export').disabled=!items.length&&!ships.size;
   document.getElementById('clear').disabled=(!items.length&&!projectiles.size&&!ships.size&&!aircraftFiles.size&&!abilities.size) || reading;
@@ -595,6 +605,7 @@ async function loadFiles(list) {
         ships.set(manifest.name,manifest);continue;
       }
       if(data?.typeinfo?.type==='Ability') {
+        aircraftReferences(data);
         if(!validId(data.name))throw Error('Ability has no valid internal name ID.');
         if(!abilities.has(data.name)&&abilities.size>=100)throw Error('Ability limit reached (100).');
         abilities.set(data.name,data);continue;
@@ -646,9 +657,10 @@ results.addEventListener('click',e=>{
 results.addEventListener('input',e=>{
   if(!e.target.matches('[data-distance]'))return;
   const r=items.find(r=>r.id===Number(e.target.dataset.distance));if(!r)return;
-  const distanceScale=cardView&&!sharedScale?commonDistance([r]):commonDistance(items);r.targetDistance=Math.max(0,Math.min(distanceScale,Number(e.target.value)));
+  const distanceScale=commonDistance([r]);r.targetDistance=Math.max(0,Math.min(distanceScale,Number(e.target.value)));
   const article=e.target.closest('article'),target=article.querySelector('.yamato-target');
-  if(target)target.setAttribute('transform',`translate(140 ${175-targetDistance(r,distanceScale)*140/distanceScale}) rotate(90)`);
+  const metricScale=Number(article.querySelector("svg.torpedo-diagram")?.dataset.metricScale);
+  if(target&&positive(metricScale))target.setAttribute('transform',`translate(140 ${265-targetDistance(r,distanceScale)*metricScale}) rotate(90)`);
   article.querySelector('output').textContent=Math.round(targetDistance(r,distanceScale))+' m';
 });
 results.addEventListener('change',e=>{const id=Number(e.target.dataset.direction),r=items.find(r=>r.id===id);if(!r)return;const direction=e.target.value;if(!['auto','unknown','parallel','diverging','converging'].includes(direction))return;r.direction=direction==='auto'?estimatedDirection(r):direction;r.directionSource=direction==='auto'?'experimental estimate':'manual user illustration';render();results.querySelector(`[data-direction="${id}"]`)?.focus();});

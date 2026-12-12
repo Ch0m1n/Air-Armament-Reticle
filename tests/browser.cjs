@@ -17,7 +17,7 @@ const root=path.resolve(__dirname,'..'),artifacts=path.join(root,'test-artifacts
     // Empty-state assertions need an isolated empty dataset, not the published catalog.
     fs.cpSync(path.join(root,'src'),path.join(fixture,'src'),{recursive:true});
     fs.mkdirSync(path.join(fixture,'tools'),{recursive:true});fs.mkdirSync(path.join(fixture,'GAME'),{recursive:true});
-    for(const name of ['build.mjs','build-skip-bombers.mjs','reindex.mjs','preview.mjs'])fs.copyFileSync(path.join(root,'tools',name),path.join(fixture,'tools',name));
+    for(const name of ['build.mjs','stage.mjs','build-skip-bombers.mjs','reindex.mjs','preview.mjs'])fs.copyFileSync(path.join(root,'tools',name),path.join(fixture,'tools',name));
     for(const tool of ['reindex.mjs','build.mjs']){const built=spawnSync(process.execPath,[path.join(fixture,'tools',tool)],{encoding:'utf8'});assert.equal(built.status,0,built.stderr);}
     await page.goto(await serve(fixture));await page.waitForFunction(()=>typeof busy!=='undefined'&&!busy);
     assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
@@ -49,7 +49,7 @@ const root=path.resolve(__dirname,'..'),artifacts=path.join(root,'test-artifacts
     await page.screenshot({path:path.join(artifacts,'empty-site.png'),fullPage:true});
     // Fixtures are invented values, generated only in an ignored temporary test site.
     fs.cpSync(path.join(root,'src'),path.join(fixture,'src'),{recursive:true});fs.mkdirSync(path.join(fixture,'tools'),{recursive:true});
-    for(const name of ['build.mjs','reindex.mjs','preview.mjs'])fs.copyFileSync(path.join(root,'tools',name),path.join(fixture,'tools',name));
+    for(const name of ['build.mjs','stage.mjs','build-skip-bombers.mjs','reindex.mjs','preview.mjs'])fs.copyFileSync(path.join(root,'tools',name),path.join(fixture,'tools',name));
     const {writeFixtureDataset}=await import('./fixtures.mjs');for(const [game,version]of [['KORABLI','fixture-A'],['KORABLI','fixture-B'],['WOWS','fixture-A']])writeFixtureDataset(fixture,game,version,true,true);
     const timingShipPath=path.join(fixture,'GAME/KORABLI/fixture-A/Ships/TST001_Synthetic_Carrier.json');
     const timingShip=JSON.parse(fs.readFileSync(timingShipPath));
@@ -107,7 +107,8 @@ const root=path.resolve(__dirname,'..'),artifacts=path.join(root,'test-artifacts
     assert.equal(await bomber.locator('.bomber-drop').count(),0);
     await page.locator('#comparison-tab-torpedo').click();
     const torpedoSvg=page.locator('#comparison-torpedo svg[data-metric-scale]').first();
-    assert.equal(await torpedoSvg.getAttribute('data-metric-scale'),await torpedoSvg.getAttribute('data-reference-scale'));
+    assert.equal(Number(await torpedoSvg.getAttribute('data-reference-scale')),2*Number(await torpedoSvg.getAttribute('data-metric-scale')));
+    assert.equal(await torpedoSvg.getAttribute('data-reference-factor'),'2');
     const viewBefore=Number(await torpedoSvg.getAttribute('data-view-distance'));
     await page.locator('#comparison-torpedo input[type="range"]').first().evaluate(input=>{input.value=input.max;input.dispatchEvent(new Event('input',{bubbles:true}));});
     assert.equal(Number(await torpedoSvg.getAttribute('data-view-distance')),viewBefore);
@@ -186,6 +187,9 @@ const root=path.resolve(__dirname,'..'),artifacts=path.join(root,'test-artifacts
     await page.locator('#clear').click();assert.equal(await page.locator('#results article').count(),0);
     const catalog=JSON.parse(fs.readFileSync(path.join(fixture,'GAME/catalog.json'))),entry=catalog.entries.find(e=>e.role==='bomb');await page.locator('#open').click();await page.locator('#files').setInputFiles(entry.files.map(file=>path.join(fixture,file)));await page.waitForFunction(()=>!busy&&selections.length===1);
     await page.locator('#share').click();assert((await page.locator('#status').innerText()).includes('Uploaded JSON'));const download=page.waitForEvent('download');await page.locator('#export').click();await(await download).saveAs(path.join(artifacts,'results.json'));
+    await page.locator('#results [data-action="remove"]').click();
+    await page.evaluate(()=>importFiles([]));
+    assert.equal(await page.evaluate(()=>selections.length),0);
     await page.goto(origin+'?game=mixed&type=bomb');await page.waitForFunction(()=>!busy&&selections.length===6);
     assert.equal(await page.locator('.ship-editor [data-field="game"]').count(),6);
     assert((await page.locator('#comparison-bomb').innerText()).includes('Synthetic Carrier (WoWS)'));
@@ -318,7 +322,7 @@ const root=path.resolve(__dirname,'..'),artifacts=path.join(root,'test-artifacts
     assert.equal(await page.evaluate(()=>selections[0].slotId),emptyId);
     await page.locator(`[data-slot="${emptyId}"] [data-slot-action="remove"]`).click();
     const mobileContext=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
-    const mobile=await mobileContext.newPage();await mobile.goto(reorderedLink);await mobile.waitForFunction(()=>!busy&&selections.length===4);
+    const mobile=await mobileContext.newPage();mobile.on('pageerror',error=>errors.push(error.message));await mobile.goto(reorderedLink);await mobile.waitForFunction(()=>!busy&&selections.length===4);
     const touchOrder=await mobile.evaluate(()=>shipSlots.map(slot=>slot.id));
     await mobile.locator('.ship-editor').first().scrollIntoViewIfNeeded();
     const touchStart=await mobile.locator('[data-reorder-handle]').first().boundingBox();

@@ -29,6 +29,13 @@ const core=vm.createContext({});vm.runInContext(script.split('// UI')[0],core);
 core.structuredClone=structuredClone;vm.runInContext(fs.readFileSync(path.join(root,'src/modifiers.js'),'utf8'),core);
 const read=file=>JSON.parse(fs.readFileSync(path.join(dataRoot,file),'utf8'));
 
+test('zero distance and quoted nonfinite strings survive import',()=>{
+  assert.equal(core.targetDistance({armingDistance:0},1000),0);
+  const parsed=core.parseAircraftJson('{"string":"NaN","values":[NaN, -Infinity, Infinity]}');
+  assert.equal(parsed.nonFinite,3);assert.equal(parsed.data.string,'NaN');
+  assert.equal(JSON.stringify(parsed.data.values),'[null,null,null]');
+});
+
 test('published catalog supports an empty skeleton without test data',()=>{
   assert.equal(publishedCatalog.schema,2);
   if(!publishedCatalog.datasets.length){assert.equal(publishedCatalog.defaultDataset,null);assert.deepEqual(publishedCatalog.entries,[]);assert.deepEqual(publishedCatalog.hashes,{});}
@@ -260,7 +267,9 @@ test('torpedo sectors use metric widths, equal axes and no heuristic direction t
   assert(!svg.includes('NaN'));assert(!svg.includes('Infinity'));
   const wows={...result,game:'wows'};
   assert.equal(core.torpedoReferenceFactor(wows),2);
-  assert.equal(core.torpedoReferenceFactor({...result,game:'korabli'}),1);
+  assert.equal(core.torpedoReferenceFactor({...result,game:'korabli'}),2);
+  assert.equal(core.torpedoReferenceFactor({...result,game:'unknown'}),1);
+  assert(core.torpedoDrawing({...result,game:'korabli'},scale).includes(`data-reference-scale="${scale*2}"`));
   assert(core.torpedoDrawing(wows,scale).includes(`data-reference-scale="${scale*2}"`));
   assert.equal(core.torpedoSector(wows).aimWidth,core.torpedoSector(result).aimWidth);
   const changed=core.analyze({...raw,minSpread:25},'test.json'),sector=core.torpedoSector(changed);

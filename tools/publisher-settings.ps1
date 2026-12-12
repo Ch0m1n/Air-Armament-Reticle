@@ -2,8 +2,8 @@ function Read-PublisherSettings([string]$Path) {
     foreach($candidate in @($Path,($Path+'.bak'))) {
         if(-not [IO.File]::Exists($candidate)){continue}
         try {
-            $value=[IO.File]::ReadAllText($candidate,[Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
-            if($value -isnot [pscustomobject]){throw 'Invalid settings object'}
+            $value=[IO.File]::ReadAllText($candidate,[Text.Encoding]::UTF8) | ConvertFrom-Json -NoEnumerate -ErrorAction Stop
+            if($value -isnot [System.Management.Automation.PSCustomObject]){throw 'Invalid settings object'}
             return $value
         } catch {
             if($candidate -eq ($Path+'.bak')){throw 'Saved settings and backup could not be read.'}
@@ -23,7 +23,9 @@ function Write-PublisherSettings([string]$Path,[hashtable]$Settings) {
         [IO.File]::WriteAllText($temporary,($saved | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
         if([IO.File]::Exists($Path)){
             # Keep the previous valid settings without replacing a useful backup with damaged JSON.
-            try {$null=[IO.File]::ReadAllText($Path) | ConvertFrom-Json -ErrorAction Stop; [IO.File]::Copy($Path,($Path+'.bak'),$true)}catch{}
+            $previous=$null
+        try {$previous=[IO.File]::ReadAllText($Path) | ConvertFrom-Json -NoEnumerate -ErrorAction Stop}catch{}
+        if($previous -is [System.Management.Automation.PSCustomObject]){[IO.File]::Copy($Path,($Path+'.bak'),$true)}
         }
         [IO.File]::Move($temporary,$Path,$true)
     } finally {if([IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}}

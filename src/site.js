@@ -67,7 +67,7 @@ function saveSkipSessions(){
   }
 }
 function skipCard(item){
-  const source=selectionSources.get(item.id)||{weapon:uploadedWeapons.get(item.projectile)};
+  const source=selectionSources.get(item)||{weapon:uploadedWeapons.get(item.projectile)};
   let row;
   try{
     if(!item.raw||!source.weapon)throw Error('Selected aircraft data is unavailable');
@@ -122,7 +122,7 @@ let torpedoFullRange=false;
 const torpedoDistanceLimit=()=>torpedoFullRange?Infinity:1000;
 const shipSlots=[];let nextSlot=1;
 let slotDrag=null;
-const selectionSources=new Map();let modifierSlotId=null;
+const selectionSources=new WeakMap();let modifierSlotId=null;
 let expandedDrawingId=null;
 const modifierHelpEntries=new Map();let activeHelpButton=null;
 const nationNames={USA:'U.S.A.',Germany:'Germany',Japan:'Japan',Netherlands:'Netherlands',UK:'U.K.',Russia:'U.S.S.R.'};
@@ -352,14 +352,18 @@ ui('drawing-dialog').addEventListener('click',event=>{
 });
 async function repositoryJson(file) {
   if(!/^GAME\/(WOWS|KORABLI)\/[A-Za-z0-9][A-Za-z0-9._-]*\/(Ships|Aircraft|Projectiles)\/[A-Za-z0-9_]+\.json$/.test(file)||!catalog.hashes[file])throw Error('Invalid repository data reference');
-  if(!jsonCache.has(file))jsonCache.set(file,(async()=>{
+  if(!jsonCache.has(file)){
+    if(jsonCache.size>=96)jsonCache.delete(jsonCache.keys().next().value);
+    jsonCache.set(file,(async()=>{
     const url=new URL('./'+file,document.baseURI);url.searchParams.set('v',catalog.hashes[file].slice(0,12));
     const response=await fetch(url);if(!response.ok)throw Error(`Cannot load ${file} (${response.status})`);
     const text=await response.text(),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),n=>n.toString(16).padStart(2,'0')).join('');
     if(digest!==catalog.hashes[file])throw Error('Data version mismatch. Reload the page.');
     return parseAircraftJson(text).data;
   })());
-  try{return await jsonCache.get(file);}catch(error){jsonCache.delete(file);throw error;}
+  }
+  const pending=jsonCache.get(file);
+  try{return await pending;}catch(error){if(jsonCache.get(file)===pending)jsonCache.delete(file);throw error;}
 }
 function attachData(item,weapon,manifests) {
   if(item.kind==='torpedo')attachTorpedoWeapon(item,weapon);
@@ -386,9 +390,9 @@ async function addEntry(id,slot=null) {
     rotation:old?.rotation||0,aimMode:old?.aimMode||'fully',envelopeView:old?.envelopeView||'aim'});
   item.game=slotGame(slot);item.version=slot.version;
   slot.entryId=entry.id;
-  slot.modifiers=modified.overrides;item.modifiers=modified.overrides;
+  item.modifiers=modified.overrides;
   if(Object.keys(item.modifiers).length)item.warnings.push('User-modified calculation inputs; not original game data.');
-  selectionSources.set(item.id,{plane,weapon,ship});
+  selectionSources.set(item,{plane,weapon,ship});
   if(old)selections[selections.indexOf(old)]=item;else selections.push(item);
 }
 async function switchDataset(game,version) {
@@ -562,7 +566,7 @@ ui('ship-editors').addEventListener('change',async event=>{
   finally{setBusy(false);renderLibrary();renderComparison();ui('ship-editors').querySelector(`[data-slot="${slot.id}"] [data-field="${field}"]`)?.focus();}
 });
 function openModifiers(slot) {
-  const item=selections.find(item=>item.slotId===slot.id),source=item&&selectionSources.get(item.id);if(!source)return;
+  const item=selections.find(item=>item.slotId===slot.id),source=item&&selectionSources.get(item);if(!source)return;
   modifierSlotId=slot.id;ui('modifiers-title').textContent=`${comparisonShipLabel(slot)} · Modifiers`;
   hideModifierHelp();modifierHelpEntries.clear();
   ui('modifier-error').textContent='';
@@ -637,7 +641,7 @@ function handleReticleClick(event){
   const id=Number(button.dataset.id),item=selections.find(r=>r.id===id);if(!item)return;
   const action=button.dataset.action;let bomberPreview=false;
   if(action==='expand'){openExpandedDrawing(id);return;}
-  if(action==='remove'){if(item.slotId)removeSlot(item.slotId);else selections.splice(selections.indexOf(item),1);renderLibrary();renderComparison();return;}
+  if(action==='remove'){if(item.slotId)removeSlot(item.slotId);else {uploadedAircraft.delete(item.name);selections.splice(selections.indexOf(item),1);}renderLibrary();renderComparison();return;}
   if(action==='reference')item.reference=!item.reference;
   else if(action==='range-near'||action==='range-full')torpedoFullRange=action==='range-full';
   else if(action==='rotate')item.rotation=((item.rotation||0)+90)%180;
@@ -713,6 +717,7 @@ for(const button of document.querySelectorAll('[data-close]'))button.addEventLis
 async function importFiles(list) {
   if(activeGame==='mixed'){notice('Import JSON in a single-game tab.',true);return;}
   if(busy)return;setBusy(true);const messages=[];
+  if(list.length>32)messages.push('Only the first 32 files were processed.');
   try {
     for(const file of Array.from(list).slice(0,32)) {
       try {
@@ -734,10 +739,10 @@ async function importFiles(list) {
           if(old)selections.splice(selections.indexOf(old),1);
           continue;
         }
-        if(!old&&selections.length>=12)continue;
+        if(!old&&selections.length>=12){if(!messages.includes('Comparison limit reached (12).'))messages.push('Comparison limit reached (12).');continue;}
         const weapon=uploadedWeapons.get(aircraftWeaponId(file.raw));
         const item=aircraftRecord(file.raw,file.filename,weapon);attachData(item,weapon,[...uploadedShips.values()]);
-        if(item.kind==='airstrike'&&item.excluded){if(old)selections.splice(selections.indexOf(old),1);continue;}
+        if(referenceOnlyReason(item,manifests,new Map(),uploadedWeapons)||(item.kind==='airstrike'&&item.excluded)){if(old)selections.splice(selections.indexOf(old),1);continue;}
         Object.assign(item,{id:old?.id||nextSelection++,game:activeGame,reference:old?.reference??true,rotation:old?.rotation||0,shipLabel:[...uploadedShips.values()].find(ship=>manifestAircraft(ship,new Map()).some(ref=>ref.id===name))?.name||'Uploaded aircraft'});
         if(old)selections[selections.indexOf(old)]=item;else selections.push(item);
       }catch(error){messages.push(name+': '+error.message);}
@@ -752,8 +757,9 @@ for(const name of ['dragover','dragleave','drop'])ui('drop').addEventListener(na
 (async()=>{
   setBusy(true);notice('Loading repository data…');
   try {
-    const response=await fetch(siteCatalogUrl);if(!response.ok)throw Error('Could not load aircraft catalog');catalog=await response.json();
-    if(catalog.schema!==2||!Array.isArray(catalog.entries)||!Array.isArray(catalog.datasets))throw Error('Unsupported catalog');
+    const response=await fetch(siteCatalogUrl);if(!response.ok)throw Error('Could not load aircraft catalog');const data=await response.json();
+    if(data?.schema!==2||!Array.isArray(data.entries)||!Array.isArray(data.datasets))throw Error('Unsupported catalog');
+    catalog=data;
     const initial=catalog.datasets.find(dataset=>dataset.id===catalog.defaultDataset),query=new URLSearchParams(location.search);
     activeGame=Object.hasOwn(gameNames,query.get('game'))?query.get('game'):initial?.game||'korabli';activeVersion=activeGame==='mixed'?'':query.get('version')||defaultVersion(activeGame);
     comparisonRole=Object.hasOwn(roleNames,query.get('type'))?query.get('type'):'bomb';
@@ -762,10 +768,13 @@ for(const name of ['dragover','dragleave','drop'])ui('drop').addEventListener(na
     if(query.has('slots')){
       const slots=JSON.parse(query.get('slots'));if(!Array.isArray(slots)||slots.length>12)throw Error('Invalid ship slots');
       for(const value of slots){
+        if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid shared slot');
         if(value.entryId){
           const entry=catalog.entries.find(e=>e.id===value.entryId&&catalog.datasets.some(d=>d.id===e.datasetId&&(activeGame==='mixed'||d.game===activeGame)));if(!entry)throw Error('Invalid shared aircraft');
           const dataset=catalog.datasets.find(d=>d.id===entry.datasetId);if(value.game&&value.game!==dataset.game)throw Error('Shared game does not match aircraft');
-          const slot=slotFromEntry(entry);slot.modifiers=value.modifiers||{};slot.customName=typeof value.customName==='string'?value.customName.trim().slice(0,80):'';
+          const slot=slotFromEntry(entry);
+          if(value.module&&entry.modules?.some(m=>m.id===value.module))slot.module=value.module;
+          slot.modifiers=value.modifiers||{};slot.customName=typeof value.customName==='string'?value.customName.trim().slice(0,80):'';
           await addEntry(value.entryId,slot);shipSlots.push(slot);continue;
         }
         const slot=newSlot();if(value.game){if(!actualGames.includes(value.game)||activeGame!=='mixed'&&value.game!==activeGame)throw Error('Invalid shared game');slot.game=value.game;}for(const key of ['version','nation','shipClass','ship','role','module'])if(typeof value[key]==='string')slot[key]=value[key];slot.customName=typeof value.customName==='string'?value.customName.trim().slice(0,80):'';shipSlots.push(slot);

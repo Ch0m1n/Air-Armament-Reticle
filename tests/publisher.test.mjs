@@ -1,3 +1,4 @@
+import {stageDirectory} from '../tools/stage.mjs';
 import test,{after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -230,10 +231,26 @@ test('writing requires overwrite acknowledgement and preserves unrelated version
   assert.throws(()=>writeDataset(checkout,plan),/already exists/);
   const other=writeDataset(checkout,collectDataset({...options,version:'2.0'}));
   fs.writeFileSync(path.join(target,'stale.json'),'{}');writeDataset(checkout,plan,{replace:true});
+  const broken=new Map(plan.files);
+  broken.set('Aircraft/bad.json', null);
+  assert.throws(()=>writeDataset(checkout,{...plan,files:broken},{replace:true}));
+  assert(fs.existsSync(path.join(target,'dataset.json')));
+  assert.throws(()=>writeDataset(checkout,{...plan,files:new Map()},{replace:true}),/incomplete/i);
   assert(!fs.existsSync(path.join(target,'stale.json')));assert(fs.existsSync(other));assert.equal(fs.readFileSync(path.join(input,'Ships/TST001_Synthetic_Carrier.json'),'utf8'),sourceBefore);
   assert.throws(()=>writeDataset(checkout,{...plan,version:'../bad'},{replace:true}),/version/);
   assert.throws(()=>writeDataset(checkout,{...plan,files:new Map([['../outside','bad']])},{replace:true}),/Unsafe dataset filename/);
   assert(fs.existsSync(path.join(target,'dataset.json')));
+});
+test('failed validation restores the full previous directory',()=>{
+  const target=path.join(temporary,'rollback');
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target,'keep'),'original');
+  assert.throws(()=>stageDirectory(target,dir=>fs.writeFileSync(path.join(dir,'new'),'changed'),()=>{
+    assert(fs.existsSync(path.join(target,'new')));
+    throw Error('invalid catalog');
+  }),/invalid catalog/);
+  assert.deepEqual(fs.readdirSync(target),['keep']);
+  assert.equal(fs.readFileSync(path.join(target,'keep'),'utf8'),'original');
 });
 test('publish refuses changed preview contents before any network operations',async()=>{
   await assert.rejects(publishDataset({...options,expectedHash:'0'.repeat(64)}),/changed after Preview/);
