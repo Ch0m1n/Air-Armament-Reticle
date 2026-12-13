@@ -622,6 +622,9 @@ async function loadFiles(list) {
       try {r=analyze(data,file.name);} catch(error) {
         if(data?.typeinfo?.type!=='Aircraft'||!validId(data.name))throw error;
         if(!aircraftFiles.has(data.name)&&aircraftFiles.size>=100)throw Error('Aircraft file limit reached (100).');
+        if(aircraftFiles.has(data.name)&&!aircraftFiles.get(data.name).error){
+          messages.push(file.name+': '+error.message+' Previous aircraft kept.');continue;
+        }
         aircraftFiles.set(data.name,{raw:data,filename:file.name,error:error.message});
         messages.push(file.name+': '+error.message+' File retained for ship references.');continue;
       }

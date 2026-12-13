@@ -147,7 +147,7 @@ function plot(canvas,delta,compact){
  const dpr=Math.min(devicePixelRatio||1,2),w=rect.width,h=rect.height;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);ctx.clearRect(0,0,w,h);
  const r=current().result,contacts=r.contacts,ref=state.target,reach=contacts.at(-1).distanceMeters;
  const sceneWidth=compact?Math.min(...['early','reference','late'].map(id=>$(id).getBoundingClientRect().width)):w;
- const pad=compact?32:48,scenarios=compact?[-state.interval,0,state.interval]:[0];
+ const pad=Math.min(compact?32:48,sceneWidth/4),scenarios=compact?[-state.interval,0,state.interval]:[0];
  const hullHalf=HULL_TO_MAP*263/2; // Keep the viewport scale fixed throughout rotation.
  const extent=(state.aim==='max'?contacts.at(-1).maxLengthMeters:contacts.at(-1).fullLengthMeters)/2;
  let min=Math.min(800+state.target-hullHalf,...scenarios.map(d=>800+state.offset+d));
@@ -164,7 +164,8 @@ function plot(canvas,delta,compact){
  canvas.dataset.bombs=JSON.stringify(displayBombs);
  canvas.dataset.bombCount=bombs.length;canvas.dataset.pathStart=min;canvas.dataset.pathEnd=max;canvas.dataset.pathSpan=span;
  const allPoints=bombs.flat();
- let sideScale=Math.min(scale,(water-sideTop-26)/(Math.max(r.heightMeters,...allPoints.map(p=>p.y))*SIDE_VERTICAL),28/(FRONT.draftMeters*HULL_TO_MAP*SIDE_VERTICAL));
+ const highestPoint=allPoints.reduce((highest,p)=>Math.max(highest,p.y),r.heightMeters);
+ let sideScale=Math.min(scale,(water-sideTop-26)/(highestPoint*SIDE_VERTICAL),28/(FRONT.draftMeters*HULL_TO_MAP*SIDE_VERTICAL));
  if(sideDetail){
   const pixelsPerShipMeter=FRONT.crop.width/FRONT.beamMeters;
    const frontAbove=96*HULL_TO_MAP/2;
@@ -178,7 +179,7 @@ function plot(canvas,delta,compact){
    sideScale=Math.min(sideScale,(water-sideTop-26)/(highest*SIDE_VERTICAL));
   }
  }
- if(sharedScaleEnabled)sideScale=Math.min(sideScale,(water-sideTop-26)/(Math.max(r.heightMeters,...HULL.heights.map(h=>h*HULL_TO_MAP),...allPoints.map(p=>p.y))*SIDE_VERTICAL));
+ if(sharedScaleEnabled)sideScale=Math.min(sideScale,(water-sideTop-26)/(Math.max(highestPoint,...HULL.heights.map(h=>h*HULL_TO_MAP))*SIDE_VERTICAL));
  if(drag&&plotGeometry.has(canvas))sideScale=plotGeometry.get(canvas).side.requestedScale;
  const requestedSideScale=sideScale;
  if(sharedScaleSettings)sideScale=Math.min(sideScale,sharedScaleSettings.side);
@@ -193,8 +194,10 @@ function plot(canvas,delta,compact){
  const topX=m=>w/2+(m-(detail?center:(min+max)/2))*topScale,topMin=center-(w/2-pad)/topScale,topMax=center+(w/2-pad)/topScale;
  plotGeometry.set(canvas,{pad,w,mid,water,min,max,top:{scale:topScale,zero:topX(800),min:topY,max:mid+95},side:{scale:sideScale,requestedScale:requestedSideScale,zero:sideX(800),min:sideTop+22,max:water+28},delta});
  canvas.dataset.targetPosition=state.target;canvas.dataset.targetTopX=topX(tx);canvas.dataset.targetSideX=sideX(tx);canvas.dataset.targetTopY=mid;
- const tickStep=Math.ceil(75/topScale/250)*250;
- for(let k=Math.ceil(((detail?topMin:min)-center)/250);center+k*250<=(detail?topMax:max);k++){const m=center+k*250;line(ctx,topX(m),topY,topX(m),mid+95,'#32363c');if(k%(tickStep/250)===0)text(ctx,`${fmt(m-800)} m`,topX(m),mid+116,colors.muted,compact?10:11,'center')}
+ // Keep both tick density and iteration count bounded at extreme zoom levels.
+ const gridStep=250*Math.max(1,Math.ceil(1/topScale/250));
+ const tickStep=Math.ceil(75/topScale/gridStep)*gridStep;
+ for(let k=Math.ceil(((detail?topMin:min)-center)/gridStep);center+k*gridStep<=(detail?topMax:max);k++){const m=center+k*gridStep;line(ctx,topX(m),topY,topX(m),mid+95,'#32363c');if(k%(tickStep/gridStep)===0)text(ctx,`${fmt(m-800)} m`,topX(m),mid+116,colors.muted,compact?10:11,'center')}
  for(const y of [mid-70,mid,mid+70])line(ctx,pad,y,w-pad,y,'#32363c');
  line(ctx,topX(tx),topY,topX(tx),mid+95,colors.muted,1,[4,6]);
  line(ctx,pad,mid,w-pad,mid,'#68727a',1,[5,6]);
@@ -273,7 +276,7 @@ for(const canvas of [$('linked'),$('early'),$('reference'),$('late')]){
  });
  canvas.addEventListener('pointermove',e=>{if(!drag||drag.canvas!==canvas||drag.id!==e.pointerId)return;const x=e.clientX-canvas.getBoundingClientRect().left;positionTarget((x-drag.band.zero-drag.grab)/drag.band.scale,drag.band.scale,drag.delta);e.preventDefault()});
  for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>{if(drag?.canvas===canvas&&drag.id===e.pointerId)endDrag()});
- canvas.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home'].includes(e.key))return;e.preventDefault();snapped=null;state.target=e.key==='Home'?current().result.contacts[1].distanceMeters:state.target+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?50:10);state.center=state.target;schedule()});
+ canvas.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home'].includes(e.key))return;e.preventDefault();snapped=null;state.target=e.key==='Home'?current().result.contacts[1].distanceMeters:Math.max(-1000000,Math.min(1000000,state.target+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?50:10)));state.center=state.target;schedule()});
 }
 for(const id of ['offset','interval']){
  $(id).oninput=e=>{state[id]=Number(e.target.value);snapped=null;schedule()};

@@ -8,6 +8,7 @@ const base=(process.argv[3]||'/').replace(/\/?$/,'/');
 http.createServer((req,res)=>{
   let pathname;
   try{pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname);}catch{res.writeHead(400).end();return;}
+  if(pathname.includes('\0')){res.writeHead(400).end();return;}
   if(!pathname.startsWith(base)){res.writeHead(404).end();return;}
   pathname='/'+pathname.slice(base.length);
   const target=path.resolve(root,'.'+pathname+(pathname.endsWith('/')?'index.html':''));

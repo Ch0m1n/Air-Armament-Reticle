@@ -61,6 +61,8 @@ test('parallel scans match sequential bytes, summaries and hashes and reread cha
     for(const [file,bytes]of sequential.files)assert(parallel.files.get(file).equals(bytes),file);
     const scans=events.filter(e=>e.phase==='scan');
     assert(scans.every((e,i)=>i===0||e.completed>=scans[i-1].completed));
+    assert.equal(scans.at(-1).completed,scans.at(-1).total);
+    assert(scans.some(e=>e.completed>0&&e.completed<e.total));
   }
   const planeFile=path.join(folder,'Aircraft/TEST_BOMBER.json'),plane=JSON.parse(fs.readFileSync(planeFile));
   plane.outerSalvoSize[0]+=1;fs.writeFileSync(planeFile,JSON.stringify(plane));

@@ -53,7 +53,8 @@ function createHullContact(reference, hullScale=2,front=null) {
   const halfX=(length*Math.abs(Math.sin(angle))+beam*Math.abs(Math.cos(angle)))/2;
   const halfZ=(length*Math.abs(Math.cos(angle))+beam*Math.abs(Math.sin(angle)))/2;
   const inside=p=>contains(origin+p.x,p.y,p.z,target,heading);
-  if(inside(points[0]))return {...points[0]};
+  if(!points.length)return null;
+    if(inside(points[0]))return {...points[0]};
   // Sample each path segment at <=0.25 map meter, including fast side entry.
   // Bisect the first outside->inside interval for a stable contact timestamp.
   for(let i=1;i<points.length;i++){

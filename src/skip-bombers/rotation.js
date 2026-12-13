@@ -14,9 +14,12 @@ function decode(record,size){
 function initialize(){
  const data=globalThis.MK_YAMATO_ROTATION_DATA;
  if(!data||data.width!==896||data.height!==192||data.frames?.length!==21)throw Error('Yamato rotation data unavailable');
- fields=data.frames.map(record=>decode(record,data.width*data.height));
+ const decoded=data.frames.map(record=>decode(record,data.width*data.height));
  canvas=document.createElement('canvas');canvas.width=data.width;canvas.height=data.height;
- context=canvas.getContext('2d');pixels=context.createImageData(data.width,data.height);pixels.data.fill(255);
+ context=canvas.getContext('2d');
+  if(!context)throw Error('Canvas unavailable');
+  pixels=context.createImageData(data.width,data.height);pixels.data.fill(255);
+  fields=decoded;
  // The decoded fields replace the larger base64 strings once the lazy load completes.
  delete globalThis.MK_YAMATO_ROTATION_DATA;
 }

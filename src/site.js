@@ -73,7 +73,7 @@ function skipCard(item){
     if(!item.raw||!source.weapon)throw Error('Selected aircraft data is unavailable');
     row=reconstructSkip(item.raw,source.weapon,item.shipLabel||item.name);
     row.note=(item.game==='korabli'?'Korabli client-equation baseline':'WoWS estimate using the Korabli trajectory model')+' · '+(item.version||'Imported data');
-  }catch(error){return `<article class="reticle-card skip-card"><h3>${escapeHtml(item.shipLabel||item.name||'Skip bomber')}</h3><p role="status">${escapeHtml(error.message)}</p></article>`;}
+  }catch(error){return `<article class="reticle-card skip-card" data-id="${item.id}"><button type="button" class="icon-button" data-action="remove" data-id="${item.id}" aria-label="Remove ${escapeHtml(item.shipLabel||item.name||'Skip bomber')}">${glyph('X')}</button><h3>${escapeHtml(item.shipLabel||item.name||'Skip bomber')}</h3><p role="status">${escapeHtml(error.message)}</p></article>`;}
   const signature=JSON.stringify([row.aircraft,row.bombs,row.skips,row.result]);
   if(skipSessions.get(item.id)?.signature!==signature)skipSessions.set(item.id,{signature});
   skipSessions.get(item.id).row=row;

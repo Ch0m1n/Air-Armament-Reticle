@@ -41,7 +41,8 @@ const root=path.resolve(__dirname,'..'),artifacts=path.join(root,'test-artifacts
     assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
     await animation.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(artifacts,'maintenance-dark-mobile.png')});
     await page.locator('#theme-toggle').click();await page.setViewportSize({width:1440,height:1000});
-    await page.evaluate(()=>{selections.splice(0,selections.length);renderComparison();});
+    await animation.locator('[data-action="remove"]').click();
+    assert.equal(await page.evaluate(()=>selections.length),0);
     assert.equal(await page.locator('[role="tab"]').count(),0);
     assert.equal(await page.locator('#results article').count(),0);assert.equal(await page.locator('.ship-editor').count(),1);
     assert((await page.locator('#dataset').innerText()).includes('No bundled dataset'));await page.locator('#add-ship').click();assert.equal(await page.locator('.ship-editor').count(),2);
@@ -140,7 +141,8 @@ const root=path.resolve(__dirname,'..'),artifacts=path.join(root,'test-artifacts
     assert(await expandedRange.evaluate(el=>{const r=el.getBoundingClientRect(),box=el.closest('.drawing-wrap').getBoundingClientRect();return r.left>=box.left+4&&r.right<=box.right-4&&r.top>=box.top&&r.bottom<=box.bottom;}));
     await page.screenshot({path:path.join(artifacts,'expanded-torpedo-mobile.png')});
     await drawingDialog.getByRole('button',{name:'Close chart',exact:true}).click();
-    assert(await page.locator('#comparison-torpedo [data-action="expand"]').first().evaluate(el=>el===document.activeElement));
+    // The native dialog dispatches close asynchronously, then focus returns to the chart.
+    await page.waitForFunction(()=>document.querySelector('#comparison-torpedo [data-action="expand"]')===document.activeElement);
     await page.setViewportSize({width:1440,height:1000});
     await page.screenshot({path:path.join(artifacts,'torpedo-metric-desktop.png'),fullPage:true});
     await page.setViewportSize({width:390,height:844});

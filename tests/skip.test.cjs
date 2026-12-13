@@ -2,6 +2,22 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {createHullContact}=require('../src/skip-bombers/hull-contact.cjs');
 const {reconstructSkip}=require('../src/skip-bombers/reconstruct.cjs');
+test('rotation initialization can retry after canvas is unavailable', async()=>{
+  const vm=require('node:vm'),fs=require('node:fs');
+  let available=false;
+  const ctx=vm.createContext({URL,atob,document:{currentScript:{src:'https://example.org/rotation.js'},
+    createElement:()=>({getContext:()=>available?{createImageData:()=>({data:new Uint8Array(896*192*4)}),putImageData(){}}:null})}});
+  for(const file of ['assets/yamato-rotation-data.js','rotation.js']){
+    vm.runInContext(fs.readFileSync(require.resolve('../src/skip-bombers/'+file),'utf8'),ctx);
+  }
+  const rotation=ctx.MKYamatoRotation;
+  assert.equal(await rotation.prepare(),false);
+  assert.equal(rotation.ready,false);
+  assert.equal(rotation.surface(0),null);
+  available=true;
+  assert.equal(await rotation.prepare(),true);
+  assert.equal(rotation.surface(45).angle,45);
+});
 const golden=require('../src/skip-bombers/data.json').rows[0];
 const plane={name:'Any_Selected_Aircraft',aimingHeight:6,speedMoveWithBomb:123,attackerSize:2,projectilesPerAttack:2,attackCount:1,outerSalvoSize:[3,2.2],minSpread:[1,1],maxSpread:[2.5,2.5]};
 const weapon={projectileVelocityBoost:[1.7,1],fallingTimeCoef:1,maxSkipAngle:20,skips:[[1,.9,.9,1.2,.6],[.7,.6,.8,1.6,.5]]};
@@ -30,7 +46,8 @@ test('upper structures use the narrow front silhouette for drawing and contact',
  assert.equal(hull.contains(1.5,2.5,0,0,0),false,'Upper structure must not fill the whole beam');
  assert.equal(hull.contains(0,2.5,0,0,0),true);
  assert.equal(hull.contains(1.5,.5,0,0,0),true,'Lower hull keeps its full width');
- const profile=hull.projectProfile(0);
+ assert.equal(hull.firstContact([],0,0),null);
+  const profile=hull.projectProfile(0);
  assert.equal(profile.find(r=>r.height===2.5).right-profile.find(r=>r.height===2.5).left,1);
  assert.equal(profile.find(r=>r.height===.5).right-profile.find(r=>r.height===.5).left,4);
  const hit=hull.firstContact([{x:-3,y:2.5,z:0,t:0},{x:3,y:2.5,z:0,t:6}],0,0);
